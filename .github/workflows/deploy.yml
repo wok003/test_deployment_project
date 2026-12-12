@@ -1,0 +1,38 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+concurrency: deploy-prod
+permissions:
+  contents: read
+  id-token: write
+env:
+  PROJECT_ID: project-cf0d6bbc-e7ca-48e9-a34
+  REGION: asia-southeast1
+  SERVICE: my-app
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOY_SA }}
+      - run: gcloud auth configure-docker $REGION-docker.pkg.dev --quiet
+      - name: Build
+        run: |
+          IMAGE=$REGION-docker.pkg.dev/$PROJECT_ID/apps/$SERVICE:${{ github.sha }}
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build --target prod -t "$IMAGE" .
+      - name: Smoke test
+        run: |
+          docker run -d -e PORT=8080 -p 8080:8080 "$IMAGE"
+          curl --fail --retry 10 --retry-all-errors --retry-delay 1 http://localhost:8080/
+      - run: docker push "$IMAGE"
+      - uses: google-github-actions/deploy-cloudrun@v3
+        with:
+          service: ${{ env.SERVICE }}
+          region: ${{ env.REGION }}
+          image: ${{ env.IMAGE }}
+          flags: --service-account=runtime@${{ env.PROJECT_ID }}.iam.gserviceaccount.com --max-instances=2
