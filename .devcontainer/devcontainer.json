@@ -1,0 +1,8 @@
+{
+  "name": "my-app",
+  "build": { "dockerfile": "../Dockerfile", "context": "..", "target": "dev" },
+  "forwardPorts": [8080],
+  "customizations": {
+    "vscode": { "extensions": ["ms-python.python"] }
+  }
+}
