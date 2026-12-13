@@ -27,8 +27,26 @@ jobs:
           docker build --target prod -t "$IMAGE" .
       - name: Smoke test
         run: |
-          docker run -d -e PORT=8080 -p 8080:8080 "$IMAGE"
-          curl --fail --retry 10 --retry-all-errors --retry-delay 1 http://localhost:8080/
+          docker run -d --name smoke -e PORT=8080 -p 8080:8080 "$IMAGE"
+          for i in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Running}}' smoke)" != "true" ]; then
+              echo "::error::Container exited during startup (exit code $(docker inspect -f '{{.State.ExitCode}}' smoke))"
+              break
+            fi
+            if curl --fail --silent --show-error --max-time 2 http://localhost:8080/; then
+              echo "Smoke test passed after ${i} attempt(s)"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::group::docker logs smoke"
+          docker logs smoke || true
+          echo "::endgroup::"
+          docker inspect -f 'Status={{.State.Status}} ExitCode={{.State.ExitCode}} OOMKilled={{.State.OOMKilled}} Error={{.State.Error}}' smoke || true
+          exit 1
+      - name: Remove smoke container
+        if: always()
+        run: docker rm -f smoke || true
       - run: docker push "$IMAGE"
       - uses: google-github-actions/deploy-cloudrun@v3
         with:
